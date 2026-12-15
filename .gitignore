@@ -1,0 +1,57 @@
+# DPS V4 — files git must never track.
+# Tracked on purpose: .env.example, HOLDOUT.lock, models/ (OCR models + SHA256SUMS), src/ctsdps/ (frozen parser),
+# src/ctsdps-0.2.0rc1.dist-info/ (the frozen parser's own metadata), docs/samples/ (see docs/samples/.gitignore).
+
+# --- Secrets and local settings (never commit) ---------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+.dps/
+*.pem
+*.key
+*.pfx
+
+# --- Python environments --------------------------------------------------------------------------------------------
+.venv/
+venv/
+.phoenix-venv/
+
+# --- Python build and bytecode --------------------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+pip-wheel-metadata/
+
+# --- Test, lint and coverage caches ---------------------------------------------------------------------------------
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.hypothesis/
+.coverage
+.coverage.*
+htmlcov/
+mutants/
+
+# --- DPS run output (DPS_WORK_DIR, demo and load-test output, local job databases, logs) ----------------------------
+# local test documents (scripts\start.ps1 -Mode local / fake-job copies files here)
+test-docs/
+out/
+work/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.log
+
+# --- Tracing (local Arize Phoenix data) -----------------------------------------------------------------------------
+.phoenix/
+
+# --- Editors and operating system -----------------------------------------------------------------------------------
+.vscode/
+.idea/
+~$*
+Thumbs.db
+desktop.ini
+.DS_Store

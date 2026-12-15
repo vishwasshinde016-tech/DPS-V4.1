@@ -1,0 +1,29 @@
+sequenceDiagram
+    autonumber
+    actor Core as CTS Core /<br/>Fake CTS<br/>(External)
+    participant CTSDB as CTS MySQL /<br/>fake-cts.db<br/>(cov_document_job)
+    participant Bridge as B1: Bridge<br/>Poller & Outbox<br/>(bridge.py)
+    participant Repo as S1: Unified &<br/>Engine Store<br/>(repo.py / db.py)
+    participant Fast as P1: Inspector<br/>& Scan OCR<br/>(fast_pass / RapidOCR)
+    participant Hybrid as P2: Hybrid<br/>Parser v3<br/>(hybrid_parser)
+    participant Cert as E1: Certificate<br/>Reader & Math<br/>(certificate + tables)
+    participant LLM as Azure OpenAI<br/>gpt-6.1-sol<br/>(External API)
+    participant Rec as V1: Reconcile<br/>Engine<br/>(reconcile.py)
+    participant CTSGW as CTS Gateway<br/>HTTP :9315<br/>(External API)
+
+    Note over Core,CTSGW: Real Trace on commit 63b9d66: in_tatapower_maithon_security_cover.pdf (11 pages: 10 DIGITAL + 1 SCANNED, CP-MAI)
+
+    Core->>CTSDB: [1] INSERT cov_document_job (status='PENDING', type_of_job='monitoring') & cov_document_upload (sha256=f4d4fc...)
+    Bridge->>CTSDB: [2] Claim highest-priority SINGLE job via fenced UPDATE status='IN_PROGRESS', error_message='0% - Claimed by DPS'
+    Bridge->>Repo: [3] repo.claim() mints NEW lease in cov_dps_job + Heartbeat thread (30s CTS / 300s stale fence)
+    Bridge->>Fast: [4] bridge.workflow_of(): fast_pass.read() (pypdfium2) -> P1..P10 DIGITAL, P11 SCANNED -> looks_like_certificate() = 'certificate'
+    Bridge->>Fast: [5] Check SHA-256 + routing.route() -> PROCEED, create dps_engine_job (2ae6c0c8...)
+    Bridge->>Hybrid: [6] Speculative parse + _run_certificate(): hybrid_parser -> hybrid-88eee5e0f893 (UDR v2)
+    Cert->>Fast: [7] ocr_certificate.read_scanned() P11 at 216 DPI -> RapidOCR PP-OCRv6 ONNX -> work/cache/ocr/.../p0010.json
+    Cert->>Hybrid: [8] tables.read_tiers() Tier 1 reads TABLE-00001 structured_grid (row 14 col 3 '2.00' + P6 '2.89 > 1.25')
+    Cert->>LLM: [9] extractor sends compact text + P6/P11 -> Azure returns SECURITY_COVER 2.89 > 1.25 & COVENANTS_NOT_COMPLIED guard
+    Cert->>Cert: [10] Deterministic recompute: 2.888517 vs '2.89' (CERT_RECOMPUTE_ROUNDED), threshold '1.25' held REVIEW_ONLY
+    Rec->>Rec: [11] V1 reconcile(): checks sha256, 11 pages, quote/digits -> SECURITY_COVER unresolved -> review_ready / reconcile_blocked
+    Bridge->>Repo: [12] repo.commit_results() atomic TX: writes 13 cov_dps_evidence, 13 cov_dps_fact, 2 dps_retry rows -> status='DELIVERING'
+    Bridge->>CTSGW: [13] _deliver(): POST /api/v1/auth/login -> POST /staging-values (13 figures -> HTTP 200) -> ACK outbox -> DPS View :8765 ready
+    Bridge->>CTSDB: [14] Fenced SQL UPDATE cov_document_job status='COMPLETED', error_message='Extracted 13 figures (12 flagged)' & cov_dps_job COMPLETED

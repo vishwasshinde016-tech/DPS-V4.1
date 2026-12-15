@@ -1,0 +1,43 @@
+name: DPS V4 CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  quality-and-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: dps
+          POSTGRES_PASSWORD: dps
+          POSTGRES_DB: dps_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - name: Ruff lint
+        run: ruff check src scripts evaluation tests
+      - name: Ruff format check
+        run: ruff format --check src
+      - name: Security XML check (S314)
+        run: ruff check src --select S314
+      - name: Complexity ceiling report (C901 <= 15)
+        run: ruff check src/dps --select C901 --config "lint.mccabe.max-complexity=15" --exit-zero
+      - name: Answer-set schema & scorer sanity check
+        run: python -c "import pathlib, sys; sys.path.insert(0, 'evaluation/goldkit'); import score_answer_set as s; assert len(s.load_answer_set(pathlib.Path('tests/fixtures/labels/answer-set/nv5_credit_agreement.jsonl'))) > 0"
+      - name: Test suite with live PostgreSQL 16
+        env:
+          DPS_TEST_PG_DSN: postgresql+psycopg://dps:dps@127.0.0.1:5432/dps_test
+        run: pytest -p no:cacheprovider

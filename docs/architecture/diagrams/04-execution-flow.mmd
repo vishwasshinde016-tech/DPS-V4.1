@@ -1,0 +1,62 @@
+flowchart TD
+    POLL["1. bridge.claim() polls PENDING / stale IN_PROGRESS<br/>Detect BULK burst: same cp_id >= 4 within 60s or pending >= 8 & same cp >= 2"]:::verified
+    LANE{"2. slot_may_take_bulk()<br/>Interactive SINGLE reserved?"}:::verified
+    CLAIM_R["3. repo.claim() in cov_dps_job"]:::verified
+    MODES{"4. Claim mode?"}:::verified
+    DELIVER["Skip parse & LLM -> _deliver()<br/>Send unacked dps_retry rows only"]:::verified
+
+    FILECHK{"5. File exists, allowed ext (.pdf/.docx/.xlsx/.csv)<br/>within limits & DPS_ALLOWED_INPUT_ROOTS,<br/>and SHA-256 matches upload?"}:::verified
+    ERR_IMM["Immediate ERROR<br/>Sanitized single line -> CTS cov_document_job<br/>Zero callback retries"]:::error
+
+    WF{"6. workflow_of(type_of_job)<br/>+ monitoring head OCR triage"}:::verified
+    ROUTE{"7. routing.route() 15-page window"}:::verified
+    HOLD_WF["WORKFLOW_MISMATCH or MIXED_BUNDLE<br/>If mismatch: complete=False -> ERROR"]:::error
+
+    FAST{"8. deterministic.settle()<br/>DOCX no covenants or clean CSV/XLSX table?"}:::verified
+    DET_DONE["Zero-LLM Deterministic Output<br/>DET_NO_COVENANTS or DET_TABLE"]:::verified
+
+    SPEC["9. Extract by Workflow:<br/>ONBOARDING: run_document (text + scan)<br/>AMENDMENT: redline check + changes<br/>CERTIFICATE: tables.py + ocr_certificate + LLM<br/>FINANCIALS: statement_pages + LLM"]:::verified
+
+    CONF{"10. Post-extract _confirm_route()<br/>All calls failed or fatal parse err?"}:::verified
+    RETRY_LATER{"Engine attempts < MAX_ATTEMPTS (3)<br/>or transient CTS HTTP (408/429/5xx)?"}:::verified
+    REL_BACK["Release lease -> retry backoff 10, 20, 40s<br/>CTS stays IN_PROGRESS; 401/403 pauses 300s"]:::optional
+
+    REC["11. V1 reconcile() against UDR v2<br/>R1 hash/pages, R2 quote >=85%, R3 digits, R4 boxes"]:::frozen
+    COMMIT["12. Atomic repo.commit_results()<br/>cov_dps_evidence + cov_dps_fact + dps_retry -> DELIVERING"]:::verified
+    CTS_POST["13. CTS Batch POST <=50 rows + staging-values<br/>Check createdCount + updatedCount == sent"]:::external
+    DONE_COMP["14. COMPLETED in CTS & cov_dps_job<br/>Clean OR flagged: 'N items saved; needs check: ...'<br/>Empty results -> 'No covenants/figures found'"]:::verified
+
+    POLL --> LANE
+    LANE -->|"SINGLE always allowed;<br/>BULK only if spare slot"| CLAIM_R
+    CLAIM_R --> MODES
+    MODES -->|"mode == DELIVER"| DELIVER
+    MODES -->|"mode == NEW or RESTART"| FILECHK
+
+    FILECHK -->|"Fail / encrypted PDF / bad ext"| ERR_IMM
+    FILECHK -->|"Valid file & SHA-256"| WF
+    WF --> ROUTE
+    ROUTE -->|"HOLD mismatch / mixed"| HOLD_WF
+    ROUTE -->|"PROCEED or ROUTING_UNCONFIRMED"| FAST
+
+    FAST -->|"Matched deterministic rule"| DET_DONE
+    FAST -->|"Needs AI or specialist"| SPEC
+    DET_DONE --> CONF
+    SPEC --> CONF
+
+    CONF -->|"100% LLM packs failed / LANE_ERROR"| RETRY_LATER
+    CONF -->|"Items or empty valid result"| REC
+    RETRY_LATER -->|"Yes (budget left)"| REL_BACK
+    RETRY_LATER -->|"No (exhausted)"| ERR_IMM
+
+    REC --> COMMIT
+    COMMIT --> CTS_POST
+    DELIVER --> CTS_POST
+    CTS_POST -->|"All batches ACKED"| DONE_COMP
+    CTS_POST -->|"401/403 Auth or 5xx/429/timeout"| RETRY_LATER
+    CTS_POST -->|"400/404/409/422 refusal"| ERR_IMM
+
+    classDef verified fill:#dcfce7,stroke:#15803d,color:#14532d,stroke-width:2px
+    classDef frozen fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a,stroke-width:2px
+    classDef external fill:#f1f5f9,stroke:#475569,color:#0f172a,stroke-width:2px
+    classDef optional fill:#fef3c7,stroke:#b45309,color:#78350f,stroke-dasharray: 5 5,stroke-width:2px
+    classDef error fill:#ffe4e6,stroke:#be123c,color:#881337,stroke-width:2px

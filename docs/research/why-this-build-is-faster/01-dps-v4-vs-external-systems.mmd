@@ -1,0 +1,42 @@
+flowchart TB
+    IN(["Bank PDF / DOCX / XLSX / CSV Submission"]):::external
+
+    subgraph A1["1. Multi-Agent / ReAct Orchestrator (e.g. V17 Proposal)"]
+        MA1["Lead AI Planner (10-20s)<br/>Reads doc map dynamically"]:::external
+        MA2["Sequential Sub-Agents + Assurance Layer<br/>Multiple LLM handoffs wait on prior rounds"]:::external
+        MA3["Outcome: 70-180+ s latency, 4-15x tokens<br/>Google/MIT 2025: 17.2x independent error risk;<br/>UC Berkeley MAST: 14 framework failure modes"]:::unimpl
+        MA1 --> MA2 --> MA3
+    end
+
+    subgraph A2["2. Heavy Local DL Parsers (Docling / Marker / Unstructured)"]
+        DL1["Unconditional Deep Layout + OCR Stack<br/>RT-DETR + TableFormer / Surya / Poppler+Tesseract"]:::external
+        DL2["Loads 4-8 GB RAM on CPU (GPU-tuned)<br/>Runs heavy vision inference even on digital text"]:::external
+        DL3["Outcome: High CPU lag & memory spikes<br/>Example: frozen TableFormer / full-doc OCR spikes RSS >4.4 GB;<br/>no banking covenant/currency/audit gates built in"]:::unimpl
+        DL1 --> DL2 --> DL3
+    end
+
+    subgraph A3["3. Cloud SaaS VLM Parsers (LlamaParse / LandingAI ADE / Azure ACU)"]
+        CL1["Upload Full File to External SaaS Cloud<br/>Vendor VLM parses Markdown + bounding boxes"]:::external
+        CL2["Black-Box Single Extraction Pass<br/>No independent deterministic cross-reader"]:::external
+        CL3["Outcome: Weak CPU load but high SaaS dependency<br/>Document leaves host before PII masking;<br/>no deterministic ratio recompute or $ / dd-mm hold gates"]:::unimpl
+        CL1 --> CL2 --> CL3
+    end
+
+    subgraph A4["4. DPS V4 (4.0.0) — Hybrid CPU Geometry + Code-Planned Parallel Skills"]
+        V4_1["Zero-LLM & Millisecond Triage<br/>python-calamine XLSX (11-14x faster), CSV, keyword-free DOCX<br/>pypdfium2 (10.4x vs playa-pdf) classifies DIGITAL vs SCANNED"]:::verified
+        V4_2["v3_hybrid CPU Parser + Selective ONNX OCR<br/>Native PDF text + geotable (64-233 MB RSS);<br/>PP-OCRv6 onnxruntime ONLY on scanned/suspect pages (2x vs OpenVINO)"]:::verified
+        V4_3["Code Planner + <=48 Parallel Compact Packs<br/>8% header strip, PII masking, G1 coverage proof,<br/>53-99% prefix cache, compact_tuple wire, 35s hedge"]:::verified
+        V4_4["Deterministic Gates + Independent UDR v2 Check<br/>rapidfuzz R1, ambiguous $ & dd/mm holds, safe AST formulas,<br/>certificate recompute + R1-R4 cross-check against UDR boxes"]:::frozen
+        V4_5["Winner for CPU Banking DPS:<br/>17.5s (WB-9085) | 40.91s (AED-440M) | 33.68s (SLT-232p)<br/>0 false passes, full provenance boxes, atomic DELIVER resume"]:::verified
+        V4_1 --> V4_2 --> V4_3 --> V4_4 --> V4_5
+    end
+
+    IN --> A1
+    IN --> A2
+    IN --> A3
+    IN --> A4
+
+    classDef verified fill:#dcfce7,stroke:#15803d,color:#14532d,stroke-width:2px
+    classDef frozen fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a,stroke-width:2px
+    classDef external fill:#f1f5f9,stroke:#475569,color:#0f172a,stroke-width:2px
+    classDef unimpl fill:#ffe4e6,stroke:#be123c,color:#881337,stroke-width:2px

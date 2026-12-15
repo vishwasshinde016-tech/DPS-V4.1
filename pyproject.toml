@@ -1,0 +1,100 @@
+[project]
+name = "dps"
+version = "4.0.0"
+description = "DPS V4: CPU-first multilingual covenant & statement extraction engine for CTS"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+# Exact pins, taken from the venv the release suite passed in.
+# Parser Version One (ctsdps 0.2.0rc1) lives in src/ctsdps and runs with this interpreter.
+# Optional Arize Phoenix tracing libraries live under [project.optional-dependencies].phoenix.
+dependencies = [
+    # service
+    "fastapi==0.165.0",
+    "starlette==1.10.0",
+    "uvicorn==0.55.0",
+    "pydantic==2.12.5",
+    "SQLAlchemy==2.1.9",
+    "PyMySQL==1.2.4",
+    "cryptography==50.0.2",  # PyMySQL TLS and caching_sha2_password on MySQL 8.4; CTS token encryption at rest (V3)
+    "psycopg[binary]==3.3.10",  # V3 unified store on PostgreSQL (DPS_DB_DSN=postgresql+psycopg://...)
+    "httpx[http2]==0.29.0",
+    "h2==4.4.1",
+    "rapidfuzz==3.14.6",  # V3 R1 anchor check
+    "python-dotenv==1.2.4",
+    "python-calamine==0.9.1",
+    "python-docx==1.2.0",
+    "openpyxl==3.1.5",
+    # documents and OCR (DPS and Parser Version One)
+    "pypdfium2==5.15.2",
+    "pillow==13.0.0",
+    "numpy==2.5.5",
+    "rapidocr==3.10.0",
+    "onnxruntime==1.32.0",
+    "openvino==2026.4.1",
+    "opencv-python-headless==5.1.0.95",
+    # Parser Version One's other runtime requirements
+    "pydantic-settings==2.16.3",
+    "omegaconf==2.4.0",
+    "pyclipper==1.4.0",
+    "shapely==2.2.0",
+    "camelot-py==2.2.0",
+    "pdfminer.six==20260107",
+    "pdfplumber==0.11.11",
+    "lxml==6.1.3",
+    "zstandard==0.23.0",
+    "psutil==7.2.2",
+    # live log (DPS_LIVE_LOG): coloured console, per-job HTML
+    "rich==15.0.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==9.0.3", "ruff==0.14.14", "openpyxl==3.1.5", "hypothesis==6.170.44", "mutmut==3.10.0"]
+# Totally optional Arize Phoenix / OpenTelemetry tracing: NEVER installed by default unless user says YES
+phoenix = [
+    "opentelemetry-sdk==1.45.2",
+    "opentelemetry-exporter-otlp-proto-http==1.45.2",
+    "opentelemetry-instrumentation-threading==0.66b2",
+]
+
+[project.scripts]
+dps-bridge = "dps.cts.bridge:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+# what ships: src/dps only; tests/fakes/fake_cts_api/ (fake CTS), evaluation/ and tests/ never do
+where = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/fakes/**" = ["E501"]  # the fake CTS keeps its long SQL lines
+"evaluation/goldkit/score_answer_set.py" = ["I001"]  # hash-pinned holdout scorer: never edited
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.format]
+# Keep frozen ctsdps 0.2.0rc1 parser sources byte-identical to EXPECTED_PARSER["code_sha256"]
+exclude = ["src/ctsdps/**"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", ".", "tests/fakes"]
+addopts = "-q"
+
+[tool.mutmut]
+source_paths = ["src/dps/cts/payload.py", "src/dps/rules/reconcile.py"]
+pytest_add_cli_args_test_selection = [
+    "tests/unit/test_dps_key.py",
+    "tests/unit/test_r1_anchor.py",
+    "tests/property/test_props_payload.py",
+    "tests/integration/test_frozen_parser.py",
+]

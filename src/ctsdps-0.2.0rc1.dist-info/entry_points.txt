@@ -1,0 +1,2 @@
+[console_scripts]
+ctsdps = ctsdps.cli:main

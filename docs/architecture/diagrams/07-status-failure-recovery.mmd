@@ -1,0 +1,32 @@
+stateDiagram-v2
+    [*] --> CTS_PENDING: Core inserts cov_document_job (PENDING)
+
+    CTS_PENDING --> IN_PROGRESS: Bridge fenced claim -> cov_dps_job QUEUED/PARSING (0% -> 20%)
+
+    state IN_PROGRESS {
+        [*] --> EngineRun: 40% Extracting (EXTRACTING -> VERIFYING)
+        EngineRun --> EngineRetry: Engine hiccup or 100% LLM fail -> failed_retry (backoff 10, 20, 40s)
+        EngineRetry --> EngineRun: Next worker claim (RESTART mode)
+        EngineRun --> Committed: repo.commit_results() 1 TX -> DELIVERING (90% Saving)
+        Committed --> Delivering: _deliver() sends INTERMEDIATE_COV -> STAGING_VALUES -> FINALIZE_JOB
+        Delivering --> AuthPause: Gateway 401/403 -> AUTH_PAUSE_S 300s (0 attempts burnt)
+        AuthPause --> Delivering: Re-login POST /auth/login and resume DELIVER mode
+        Delivering --> OutboxRetry: 5xx / 429 / 408 / mismatch -> dps_retry PENDING (10, 20, 40s)
+        OutboxRetry --> Delivering: Worker reclaims (mode=DELIVER, skips parse and LLM)
+    }
+
+    IN_PROGRESS --> ERROR_TERMINAL: Bad input, password PDF, workflow mismatch, CTS 4xx, or retries exhausted
+    ERROR_TERMINAL --> [*]: CTS ERROR (1 line) / cov_dps_job ERROR / outbox DEAD_LETTER
+
+    IN_PROGRESS --> COMPLETED_CTS: All outbox batches ACKED (FINALIZE_JOB 200)
+    COMPLETED_CTS --> CTS_APPROVAL: Completed payload carries DPS quality outcome
+
+    note right of CTS_APPROVAL
+        Quality outcomes inside COMPLETED:
+        - approvable (all critical reconciled)
+        - review_ready (needsCheck=true + reasons)
+        - incomplete (unread page / partial)
+        - empty (0 items found, 0 callbacks)
+        Process exit != Business approval:
+        CTS Portal Maker-Checker is EXTERNAL.
+    end note

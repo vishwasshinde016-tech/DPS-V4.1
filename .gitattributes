@@ -1,0 +1,13 @@
+# saved parser evidence: keep bytes exactly as written (no line-ending conversion)
+tests/fixtures/** -text whitespace=cr-at-eol
+*.pdf binary
+*.xlsx binary
+*.docx binary
+*.sh text eol=lf
+*.onnx binary
+*.whl binary
+*.ps1 text eol=crlf
+
+# Parser Version One is frozen: keep its files byte-exact (its fingerprint covers every byte)
+src/ctsdps/** -text
+src/ctsdps-0.2.0rc1.dist-info/** -text

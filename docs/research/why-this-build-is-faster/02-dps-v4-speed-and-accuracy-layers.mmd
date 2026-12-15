@@ -1,0 +1,17 @@
+flowchart LR
+    L1["Layer 1: Intake & Zero-LLM Fast Paths<br/>deterministic.py (python-calamine 0.9.1)<br/>XLSX 11-14x faster (0.044-0.422s)<br/>CSV 0.1s | Keyword-free DOCX 0.2s ($0 LLM)"]:::verified
+
+    L2["Layer 2: CPU-First v3_hybrid Parser<br/>hybrid_parser.py + pypdfium2 + onnxruntime<br/>pypdfium2 10.4x vs playa | ONNX ~2x vs OpenVINO<br/>SLT-232p: 100.6s -> 33.68s | ASX-140p: 166.6s -> 10.93s"]:::verified
+
+    L3["Layer 3: Speculative UDR & Scheduler<br/>Speculative background parse during workflow<br/>5-doc certs: 404.5s -> 161s (2.5x faster)<br/>SINGLE/BULK reserved slots: 1.8s P95 blast wait"]:::verified
+
+    L4["Layer 4: Compact Wire & Parallel LLM<br/>G1 pruning + <=48 parallel 2800-tok packs<br/>53-99% Azure prefix cache + compact_tuple<br/>AED output tokens cut ~58% | WB-9085 41s -> 17.5s"]:::verified
+
+    L5["Layer 5: Memoized Gates & Independent UDR<br/>r1_verify memoization (gates 4.2-7.4x faster)<br/>uk_dwf resolver: 228.5s -> 5.4s (42x faster)<br/>Zero false passes: $ & dd/mm & breach holds"]:::frozen
+
+    L6["Layer 6: Atomic Store & Crash Recovery<br/>repo.commit_results() 1 TX -> DELIVERING<br/>On restart: mode=DELIVER (0 re-parse, 0 re-LLM)<br/>Daemon RSS cap 3072 MB -> ends ~107 MB RSS"]:::verified
+
+    L1 --> L2 --> L3 --> L4 --> L5 --> L6
+
+    classDef verified fill:#dcfce7,stroke:#15803d,color:#14532d,stroke-width:2px
+    classDef frozen fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a,stroke-width:2px

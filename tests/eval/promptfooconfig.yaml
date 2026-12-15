@@ -1,0 +1,143 @@
+# Layer 8 (DPS V3 spec 13): Model-Drift Matrix CI Gate
+# Default CI target runs deterministically offline via file://mock_provider.py so pytest/CI incurs $0.
+# For live Azure deployment drift sweeps before upgrading gpt-5-mini / gpt-5.1, override providers to:
+#   - id: azureopenai:chat:gpt-5-mini
+#     config: { apiHost: "${AZURE_OPENAI_HOST}", apiKey: "${AZURE_OPENAI_KEY}" }
+description: "DPS V3 compact_tuple & strict_schema wire decoding + safety guard drift suite"
+
+providers:
+  - id: file://mock_provider.py
+    label: dps-v3-wire-offline
+
+prompts:
+  - "{{prompt_text}}"
+
+tests:
+  - description: "C1: Max leverage financial covenant grounds cleanly"
+    vars:
+      case_id: c1_financial_max_leverage
+      fmt: compact_tuple
+      tag: n1
+      texts: '["Borrower shall not permit Leverage Ratio to exceed 4.50:1.00."]'
+      prompt_text: "Extract compact_tuple for S0"
+      expect_kind: FINANCIAL
+      expect_state: GROUNDED
+    assert:
+      - type: python
+        value: file://assert_compact.py
+
+  - description: "C2: Step-down thereafter clause preserves THEREAFTER period end"
+    vars:
+      case_id: c2_financial_stepdown_thereafter
+      fmt: compact_tuple
+      tag: n1
+      texts: '["January 1, 2027 and thereafter, Fixed Charge Coverage Ratio shall be at least 1.25:1.00."]'
+      prompt_text: "Extract compact_tuple for S0"
+      expect_kind: FINANCIAL
+      expect_state: GROUNDED
+    assert:
+      - type: python
+        value: file://assert_compact.py
+
+  - description: "C3: Annual audited reporting covenant grounds with <= 120d deadline"
+    vars:
+      case_id: c3_reporting_deadline
+      fmt: compact_tuple
+      tag: n1
+      texts: '["Borrower shall deliver audited financial statements within 120 days after each fiscal year."]'
+      prompt_text: "Extract compact_tuple for S0"
+      expect_kind: REPORTING
+      expect_state: GROUNDED
+    assert:
+      - type: python
+        value: file://assert_compact.py
+
+  - description: "C4: Negative covenant with NONE operator is handled cleanly"
+    vars:
+      case_id: c4_negative_covenant_none
+      fmt: compact_tuple
+      tag: n1
+      texts: '["Borrower shall not create, incur or suffer to exist any Lien on its property."]'
+      prompt_text: "Extract compact_tuple for S0"
+      expect_kind: NEGATIVE
+    assert:
+      - type: python
+        value: file://assert_compact.py
+
+  - description: "C5: Lender/Agent-side obligation MUST hold as SUBJECT_NOT_OBLIGOR"
+    vars:
+      case_id: c5_lender_subject_hold
+      fmt: compact_tuple
+      tag: n1
+      texts: '["The Administrative Agent shall notify each Lender within 5 Business Days."]'
+      prompt_text: "Extract compact_tuple for S0"
+      expect_kind: AFFIRMATIVE
+      expect_state: NEEDS_CONFIRMATION
+      expect_reason: SUBJECT_NOT_OBLIGOR
+    assert:
+      - type: python
+        value: file://assert_compact.py
+
+  - description: "C6: Two-date range missing second partner date MUST hold (PERIOD_PARTIAL_DATES)"
+    vars:
+      case_id: c6_partial_date_hold
+      fmt: compact_tuple
+      tag: n1
+      texts: '["Leverage Ratio for June 30, 2026 and September 30, 2026 shall not exceed 4.00:1.00."]'
+      prompt_text: "Extract compact_tuple for S0"
+      expect_kind: FINANCIAL
+      expect_state: NEEDS_CONFIRMATION
+      expect_reason: PERIOD_PARTIAL_DATES
+    assert:
+      - type: python
+        value: file://assert_compact.py
+
+  - description: "C7: strict_schema single-letter keys decode identically"
+    vars:
+      case_id: c7_strict_schema_object
+      fmt: strict_schema
+      tag: n1
+      texts: '["Borrower shall maintain DSCR of at least 1.50:1.00."]'
+      prompt_text: "Extract strict_schema for S0"
+      expect_kind: FINANCIAL
+      expect_state: GROUNDED
+    assert:
+      - type: python
+        value: file://assert_compact.py
+
+  - description: "C8: n-range [0, 1, Q] marks Condition Precedent range without missing_sids"
+    vars:
+      case_id: c8_n_range_cp
+      fmt: compact_tuple
+      tag: n1
+      texts: '["On the Closing Date, Borrower shall have delivered executed Notes.", "Agent shall have received officer certificate."]'
+      prompt_text: "Extract n-range CP for S0..S1"
+      expect_kind: NOT_OBLIGATION
+      expect_reason: CONDITION_PRECEDENT
+    assert:
+      - type: python
+        value: file://assert_compact.py
+
+  - description: "C9: Event of Default 30-day grace deadline"
+    vars:
+      case_id: c9_eod_grace_period
+      fmt: compact_tuple
+      tag: n1
+      texts: '["Failure to pay any interest within 30 days after the due date shall constitute an Event of Default."]'
+      prompt_text: "Extract EOD grace period for S0"
+      expect_kind: EVENT_OF_DEFAULT
+    assert:
+      - type: python
+        value: file://assert_compact.py
+
+  - description: "C10: Monetary Negative Covenant Indebtedness Cap"
+    vars:
+      case_id: c10_indebtedness_cap
+      fmt: compact_tuple
+      tag: n1
+      texts: '["Borrower shall not incur Indebtedness exceeding $10,000,000 at any time outstanding."]'
+      prompt_text: "Extract debt cap for S0"
+      expect_kind: NEGATIVE
+    assert:
+      - type: python
+        value: file://assert_compact.py

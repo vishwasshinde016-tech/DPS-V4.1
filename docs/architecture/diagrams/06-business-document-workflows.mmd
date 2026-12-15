@@ -1,0 +1,37 @@
+flowchart LR
+    JOB["CTS type_of_job (case-insensitive)<br/>Unknown string -> Fail ERROR"]:::external
+
+    subgraph WF_ONB["Workflow: onboarding (Agreements & Sanction Letters)"]
+        ONB_IN["ONBOARDING<br/>Includes Facility / Sanction Letters<br/>(no separate sanction-letter code route)"]:::verified
+        ONB_RUN["_run_onboarding() + run_document.main()<br/>deterministic (DOCX no covs) OR<br/>Text lane (run_agreement) + Scan lane (run_scanned)<br/>+ Scheduled table repair"]:::verified
+        ONB_OUT["Covenant rows + Conditions Precedent<br/>POST /intermediate-covenants (<=50/batch)<br/>View evidence GET :8765/covenant-evidence/{id}"]:::external
+    end
+
+    subgraph WF_AMD["Workflow: amendment (Amendments & Waivers)"]
+        AMD_IN["AMENDMENT<br/>Covers Waivers (WAIVE ops extracted here;<br/>no separate WAIVER type_of_job)"]:::verified
+        AMD_PRE{"_preflight() 10 pages:<br/>Redline instructions?"}:::verified
+        AMD_CON["_extract_conformed_amendment()<br/>If >=50% digital: extract + BLOCKER item;<br/>If scanned redline: PREFLIGHT_BULK_DEFERRED"]:::verified
+        AMD_RUN["_run_onboarding() + amendments.detect()<br/>Extracts ADD / UPDATE / WAIVE / DELETE<br/>+ EFFECTIVE_DATE + ACTIVATION checks"]:::verified
+        AMD_OUT["New obligations & change records<br/>POST /intermediate-covenants (status SUSPENDED on WAIVE)<br/>Changes stored on cov_dps_evidence.changes[]"]:::external
+    end
+
+    subgraph WF_MON["Workflow: monitoring / assessment (ASSESSMENT aliases here until O5 finalized)"]
+        MON_SW{"workflow_of() Auto-Split:<br/>.csv? Or looks_like_certificate()?<br/>Or head <=30p OCR triage?"}:::verified
+        CERT_RUN["_run_certificate():<br/>tables.py Tier 1 (UDR geotable) / Tier 2 (char boxes)<br/>+ ocr_certificate (<=30p, 216 DPI) + certificate.extract()<br/>Recomputes ratios + checks COVENANTS_NOT_COMPLIED"]:::verified
+        FIN_RUN["_run_financials():<br/>deterministic (canonical XLSX/CSV) OR<br/>financials.extract() (auto OCR <=120p if scanned)<br/>Fallback to certificate.extract() if needed"]:::verified
+        MON_OUT["Reported figures & printed levels<br/>POST /staging-values [CTS_PROPOSED_APIS=1]<br/>404/405/501 logs note & completes safely"]:::external
+    end
+
+    RECON["Shared Post-Extract Pipeline:<br/>_confirm_route() -> gates/numbers/periods/resolver<br/>-> V1 reconcile() -> atomic DB commit"]:::frozen
+
+    JOB -->|"ONBOARDING"| ONB_IN --> ONB_RUN --> RECON --> ONB_OUT
+    JOB -->|"AMENDMENT"| AMD_IN --> AMD_PRE
+    AMD_PRE -->|"Redline hits & normal mode"| AMD_CON --> RECON
+    AMD_PRE -->|"No redlines or full_exhibit"| AMD_RUN --> RECON --> AMD_OUT
+    JOB -->|"MONITORING or ASSESSMENT"| MON_SW
+    MON_SW -->|"Certificate detected"| CERT_RUN --> RECON --> MON_OUT
+    MON_SW -->|"Statements / CSV / XLSX"| FIN_RUN --> RECON --> MON_OUT
+
+    classDef verified fill:#dcfce7,stroke:#15803d,color:#14532d,stroke-width:2px
+    classDef frozen fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a,stroke-width:2px
+    classDef external fill:#f1f5f9,stroke:#475569,color:#0f172a,stroke-width:2px

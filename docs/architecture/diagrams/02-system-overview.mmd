@@ -1,0 +1,83 @@
+flowchart TB
+    %% Legend
+    subgraph LEG["Legend"]
+        direction LR
+        L1["Verified DPS V4 Python (src/dps)"]:::verified
+        L2["Frozen Parser V1 / Local Models (src/ctsdps, models/)"]:::frozen
+        L3["External Dependency (CTS / Azure / DBs)"]:::external
+        L4["Optional / Default-Off Feature"]:::optional
+        L5["Intended / Unimplemented in DPS V4"]:::unimpl
+    end
+
+    subgraph EXT_UP["Upstream Clients & CTS Portal [External]"]
+        CTS_UI["CTS Portal & Java Core<br/>Human maker-checker approval lives here"]:::external
+        CTS_MYSQL[("CTS Database (MySQL / fake-cts.db)<br/>cov_document_job + optional cov_document_upload<br/>Zero cov_dps_* tables here")]:::external
+        CLI_TOOLS["Local CLI & Runners<br/>demo.py / run_document.py / check_deploy.py"]:::verified
+    end
+
+    subgraph DPS_APP["DPS V4 Application (Python 3.12 | src/dps == 4.0.0)"]
+        BRIDGE["B1: CTS Polling Bridge<br/>bridge.py | Single/Bulk Scheduler & Outbox"]:::verified
+        API["A1: FastAPI Service :8765<br/>api.py | Auth Bearer DPS_SERVICE_TOKEN<br/>View /dps/v1/covenant-evidence/{id}<br/>/jobs, /evidence, /api/data/values"]:::verified
+        WORKER["W1: Workflow Worker<br/>worker.py | onboarding / amendment<br/>certificate / financials"]:::verified
+        FASTPATH["F1: Zero-LLM Fast Paths<br/>deterministic.py | calamine / openpyxl / csv"]:::verified
+        LLM_PIPE["E1: LLM Pack Pipeline<br/>structure + planner + privacy<br/>wire + extractor"]:::verified
+        VERIFY["V1: Gates & Reconcile<br/>gates + numbers + periods<br/>resolver + reconcile"]:::verified
+        CASCADE["C1: BARGAIN T2 Cascade<br/>cascade.py [Default OFF: DPS_BARGAIN_CASCADE_ENABLED=false]"]:::optional
+        OKF["G1: OKF v0.3 Deal Graph<br/>okf_graph.py [Default OFF: DPS_ENABLE_OKF_EXPORT=false]"]:::optional
+    end
+
+    subgraph PARSER_BOUNDARY["Parser Boundary (Controlled by DPS_PARSER_ENGINE & DPS_ENFORCE_FROZEN_PARSER)"]
+        V3_HYBRID["P1: v3_hybrid Parser (Active .env Default)<br/>hybrid_parser.py | pypdfium2 + geotable + RapidOCR"]:::verified
+        FROZEN_PARSER["P2: Frozen Parser V1 Subprocess (Safe Fallback)<br/>src/ctsdps 0.2.0rc1 via parser_pool.py<br/>code_sha256: 57372c21... (python -I JSON-lines)"]:::frozen
+        TF_STUB["P3: TableFormer Scan Table ML<br/>tableformer_worker.py [Uninstalled: CTSDPS_HEAVY_PYTHON='']"]:::unimpl
+    end
+
+    subgraph LOCAL_MODELS["Local Weights & Stores"]
+        ONNX["5 PP-OCRv6 & Cls ONNX Models<br/>models/*.onnx (ONNXRuntime default / OpenVINO opt)"]:::frozen
+        DPS_STORE[("DPS Unified & Engine Store (repo.py / db.py)<br/>SQLite WAL default ./work/dps.db<br/>Optional PostgreSQL 15+ (DPS_DB_DSN)")]:::verified
+        WORK_DISK[("UDR v2 Partitions & Cache<br/>*.jsonl.zst (zstd) + OCR JSON cache")]:::verified
+    end
+
+    subgraph EXT_DOWN["Downstream & External Integrations"]
+        AZURE["Azure OpenAI Deployment (gpt-6.1-sol)<br/>HTTPS JSON / Strict Schema (External)"]:::external
+        CTS_GW["CTS Gateway API :9315<br/>POST /auth/login, /intermediate-covenants<br/>Proposed /staging-values [CTS_PROPOSED_APIS=1]"]:::external
+        CTS_EXT_O1["O1 Validation & O2 /auth/refresh APIs<br/>Planned in specs — NOT called by DPS"]:::unimpl
+        PHOENIX["Optional Arize Phoenix & OTel<br/>requirements/phoenix.txt [Unset by default]"]:::optional
+    end
+
+    CTS_UI -->|"Uploads doc & inserts PENDING"| CTS_MYSQL
+    CTS_UI -.->|"View button GET :8765/covenant-evidence/{id}"| API
+    CTS_MYSQL <-->|"Fenced SQL poll / heartbeat / terminal status"| BRIDGE
+    CLI_TOOLS -->|"process_one / run_document"| BRIDGE
+    CLI_TOOLS -->|"Direct test run"| LLM_PIPE
+
+    BRIDGE --> WORKER
+    API -->|"DPS_RUN_WORKER=1 thread"| WORKER
+    WORKER --> FASTPATH
+    WORKER --> LLM_PIPE
+    WORKER -->|"Run selected parser"| V3_HYBRID
+    WORKER -->|"Fallback when frozen enforced"| FROZEN_PARSER
+    V3_HYBRID --> ONNX
+    FROZEN_PARSER --> ONNX
+    FROZEN_PARSER -.->|"Disabled"| TF_STUB
+    V3_HYBRID -->|"Writes udr.v2"| WORK_DISK
+    FROZEN_PARSER -->|"Writes udr.v2"| WORK_DISK
+
+    LLM_PIPE -->|"Masked packs / TLS HTTPS"| AZURE
+    LLM_PIPE -.->|"Tier-2 escalation if enabled"| CASCADE
+    CASCADE -.->|"azure:frontier"| AZURE
+    LLM_PIPE --> VERIFY
+    VERIFY -->|"Reads UDR v2 parse run"| WORK_DISK
+    VERIFY -.->|"If OKF enabled"| OKF
+
+    BRIDGE -->|"1 TX atomic commit"| DPS_STORE
+    API -->|"Reads evidence / facts / graph"| DPS_STORE
+    BRIDGE -->|"Outbox delivery + JWT"| CTS_GW
+    BRIDGE -.->|"Never called"| CTS_EXT_O1
+    BRIDGE -.->|"Optional if DPS_TRACE_ENDPOINT set"| PHOENIX
+
+    classDef verified fill:#dcfce7,stroke:#15803d,color:#14532d,stroke-width:2px
+    classDef frozen fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a,stroke-width:2px
+    classDef external fill:#f1f5f9,stroke:#475569,color:#0f172a,stroke-width:2px
+    classDef optional fill:#fef3c7,stroke:#b45309,color:#78350f,stroke-dasharray: 5 5,stroke-width:2px
+    classDef unimpl fill:#ffe4e6,stroke:#be123c,color:#881337,stroke-dasharray: 3 3,stroke-width:2px

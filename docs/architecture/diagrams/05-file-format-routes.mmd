@@ -1,0 +1,53 @@
+flowchart TB
+    IN(["Input File (.pdf / .docx / .xlsx / .csv)"]):::external
+
+    subgraph PDF_PATH["PDF Route (.pdf) — Dual Engine: v3_hybrid (default) vs frozen_ctsdps (rollback)"]
+        PDF_CL["PDF1: Page Classification<br/>fast_pass.py + preflight.py (pypdfium2)<br/>DIGITAL | HYBRID/MIXED | OCR_LAYER | SCANNED | BLANK | TEXT_SUSPECT"]:::verified
+        PDF_NAT["PDF2: Native Text & Reading Order<br/>ctsdps/pdf/native.py (PDFium char boxes)<br/>Baseline jump + kern/column gap split -> top-left points"]:::frozen
+        PDF_OCR["PDF3: Scanned / Suspect OCR<br/>v3_hybrid: 150 DPI clamped 1800px, PP-OCRv6 small ONNX<br/>frozen_ctsdps: Flow D 200->300 DPI tiny/small/cls OpenVINO<br/>Inverse box rotation 90/180/270 deg in hybrid_parser/vision"]:::verified
+        PDF_TBL["PDF4: Tables & Multi-Page Continuation<br/>geotable.py geometry (+ Camelot stream in frozen_ctsdps)<br/>structure.py strips 8% top/bottom headers + stitches prose<br/>_carry_header only in frozen_ctsdps"]:::frozen
+        PDF_UNSUP["PDF Unsupported / Disabled:<br/>- TableFormer scan ML (CTSDPS_HEAVY_PYTHON='' disabled)<br/>- Password-protected / corrupted PDF -> fail-closed ERROR"]:::unimpl
+    end
+
+    subgraph DOCX_PATH["DOCX Route (.docx) — deterministic vs ctsdps/docx_parse.py"]
+        DX_CHK{"DX1: deterministic<br/>Has word/media <200 chars,<br/>embeddings, or altChunk?"}:::verified
+        DX_NO["DX2: Zero-LLM Fast Exit<br/>No covenant keywords -> DET_NO_COVENANTS"]:::verified
+        DX_FULL["DX3: Full Parser V1 XML Read (lxml)<br/>Paragraphs (200/unit), numbering (docx_numbering.py),<br/>w:tbl cells, footnotes/endnotes/comments, w:txbxContent"]:::frozen
+        DX_REV["DX4: Revisions & Media OCR<br/>w:ins accepted; w:delText skipped (+80 revision audit summary)<br/>word/media/*.png|jpg|tif >20KB -> Flow D OCR (600s budget)"]:::frozen
+        DX_UNSUP["DOCX Unsupported / Ignored:<br/>- Nested w:tbl inside w:tbl flattened into outer cell<br/>- .emf/.wmf/.svg/.bmp/.gif, charts, SmartArt, embeddings, altChunk"]:::unimpl
+    end
+
+    subgraph XLSX_PATH["XLSX Route (.xlsx) — deterministic vs ctsdps/xlsx_parse.py"]
+        XL_PRESCREEN["XL1: Calamine Pre-Screen<br/>deterministic (python-calamine 0.9.1)<br/>Visible sheets only; checks METRIC/VALUE/PERIOD_END"]:::verified
+        XL_DET["XL2: Canonical Table + openpyxl Check<br/>Hidden sheet -> NEEDS_CONFIRMATION<br/>Uncached formula or display_scale != 0 -> fallback to XL3"]:::verified
+        XL_FULL["XL3: Parser V1 OOXML Streaming (lxml)<br/>Sheets -> SHEET-nnnnn units, hidden sheets/rows/cols flagged<br/>Verbatim v-tag cached string + f-tag formula (CACHED_UNVERIFIED)<br/>1900/1904 Excel dates + mergeCell ranges + comments"]:::frozen
+        XL_UNSUP["XLSX Unsupported / Never Executed:<br/>- Formula recalculation (CACHED_UNVERIFIED only)<br/>- VBA macros (MACROS_PRESENT), External links (not followed)<br/>- Charts, drawings, pivot caches, embedded images, .xls"]:::unimpl
+    end
+
+    subgraph CSV_PATH["CSV Route (.csv) — deterministic vs ctsdps/csv_parse.py"]
+        CV_FAST["CV1: deterministic Reader<br/>Tries UTF-8-sig / UTF-16 / cp1252; sniffs , ; tab pipe<br/>cp1252 -> CSV_ENCODING_ASSUMED (NEEDS_CONFIRMATION)"]:::verified
+        CV_FULL["CV2: Parser V1 CSV_NATIVE (std csv)<br/>UTF-8-sig / cp1252 (5000 rows/unit, raw strings)<br/>Row 1 unconditionally header; ragged rows flagged"]:::frozen
+        CV_UNSUP["CSV Unsupported:<br/>- Headerless CSV or type inference<br/>- Multi-line quoted rows inside deterministic (ok in Parser V1)<br/>- UTF-16 inside ctsdps parse_csv"]:::unimpl
+    end
+
+    IN -->|".pdf"| PDF_CL
+    PDF_CL -->|"DIGITAL / HYBRID"| PDF_NAT
+    PDF_CL -->|"SCANNED / TEXT_SUSPECT / MIXED"| PDF_OCR
+    PDF_NAT --> PDF_TBL
+    PDF_OCR --> PDF_TBL
+
+    IN -->|".docx"| DX_CHK
+    DX_CHK -->|"Plain text, no cov terms"| DX_NO
+    DX_CHK -->|"Full parse needed"| DX_FULL --> DX_REV
+
+    IN -->|".xlsx"| XL_PRESCREEN
+    XL_PRESCREEN -->|"Canonical header match"| XL_DET
+    XL_PRESCREEN -->|"Non-canonical / uncached formula"| XL_FULL
+
+    IN -->|".csv"| CV_FAST
+    CV_FAST -->|"Non-canonical"| CV_FULL
+
+    classDef verified fill:#dcfce7,stroke:#15803d,color:#14532d,stroke-width:2px
+    classDef frozen fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a,stroke-width:2px
+    classDef external fill:#f1f5f9,stroke:#475569,color:#0f172a,stroke-width:2px
+    classDef unimpl fill:#ffe4e6,stroke:#be123c,color:#881337,stroke-dasharray: 3 3,stroke-width:2px

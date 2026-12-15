@@ -1,0 +1,72 @@
+flowchart LR
+    subgraph EXT["External Hosts & CTS"]
+        CTS_SQL[("CTS MySQL<br/>cov_document_job")]:::external
+        CTS_HTTP["CTS Gateway :9315<br/>client.py caller target"]:::external
+        AZ["Azure OpenAI HTTPS"]:::external
+        DISK_IN[("Uploaded Original<br/>PDF / DOCX / XLSX / CSV")]:::external
+    end
+
+    subgraph ORCH["Orchestration Process (cts/ & service/)"]
+        BR["bridge.py<br/>Poller, priority lane, heartbeat<br/>commit_results, _deliver"]:::verified
+        CL["client.py<br/>Fernet encrypted JWT cache<br/>CtsApi login & batch POST"]:::verified
+        PL["payload.py<br/>dpsKey SHA-256[:32], ev.v3 builder<br/>Batch <=50 rows, field rules"]:::verified
+        API["api.py (:8765)<br/>FastAPI endpoints, PDFium PNG render<br/>covenant-evidence & /api/data/values"]:::verified
+        WK["worker.py<br/>_process(), speculative UDR parse<br/>_confirm_route(), _reconcile_job()"]:::verified
+        RL["rate_limit.py<br/>Cluster TPM/RPM bucket + AIMD backoff"]:::verified
+        RP["repo.py + db.py<br/>SQLAlchemy Core tx(lock=True)"]:::verified
+    end
+
+    subgraph ENG["Engine Modules (engine/)"]
+        FP["fast_pass.py & preflight.py<br/>pypdfium2 chars/ink + OOXML audit"]:::verified
+        RT["routing.py & run_document.py<br/>15-page window classify & lane router"]:::verified
+        FD["deterministic.py<br/>python-calamine / openpyxl / CSV / DOCX<br/>deterministic zero-LLM extractor"]:::verified
+        PLN["structure.py & planner.py<br/>8% header/footer strip, G1 proof<br/>2800-tok packs + privacy.mask"]:::verified
+        EX["wire.py & extractor.py<br/>compact_tuple / strict_schema<br/>micro-retry + 35s hedge"]:::verified
+        SC["vision.py & run_scanned.py & ocr_certificate.py<br/>pypdfium2 images + RapidOCR"]:::verified
+        SPL["certificate.py / financials.py / amendments.py<br/>Workflow extractors & redline preflight"]:::verified
+        GT["gates.py / numbers.py / periods.py / resolver.py<br/>R1 rapidfuzz, currency/date ambiguity<br/>AST formula & definition expansion"]:::verified
+        RC["reconcile.py<br/>Word/digit alignment, highlight bboxes"]:::verified
+    end
+
+    subgraph PARSER_PROC["Parser Boundary (In-Process vs Subprocess)"]
+        HYB["hybrid_parser.py<br/>In-process v3_hybrid<br/>native geometry + geotable + RapidOCR"]:::verified
+        DMN["parser_pool.py -> ctsdps<br/>Separate python -I daemon pool<br/>Stdin/stdout JSON-lines IPC<br/>Kill >3072 MB RSS or 25 tasks"]:::frozen
+    end
+
+    subgraph PERSIST["DPS Private Disk & DB"]
+        UDR[("UDR v2 Disk Artifacts<br/>manifest.json + provenance.json<br/>partition-*.jsonl.zst (zstd)")]:::verified
+        STORE[("SQLite WAL / PostgreSQL 15+<br/>cov_dps_* + dps_engine_* + dps_retry")]:::verified
+    end
+
+    DISK_IN -->|"Sync file bytes + SHA-256"| FP
+    CTS_SQL <-->|"Fenced SQL status & lease"| BR
+    BR -->|"Synchronous call (in-process)"| WK
+    BR -->|"Build evidence & CTS items"| PL
+    BR -->|"Queued dps_retry batch <=50 JSON"| CL
+    CL -->|"HTTPS Bearer JWT + JSON"| CTS_HTTP
+    BR -->|"Atomic 1-TX SQL write"| RP
+    API -->|"Sync SQL read: payload_json / facts"| RP
+    RP <-->|"SQL read/write"| STORE
+
+    WK -->|"Sync inspect / route"| FP
+    WK -->|"Sync workflow match"| RT
+    WK -->|"Zero-LLM CSV/XLSX/DOCX"| FD
+    WK -->|"Async speculative thread"| HYB
+    WK -->|"Or daemon IPC pipe JSON-lines"| DMN
+    WK -->|"Agreement full text/scan"| PLN
+    WK -->|"Specialist workflows"| SPL
+    PLN -->|"Masked packs + prefix hash"| EX
+    EX <-->|"Reserve/settle TPM/RPM tokens"| RL
+    RL <-->|"Row lock dps_rate_bucket"| RP
+    EX -->|"HTTPS JSON requests"| AZ
+    SC -->|"JPEG/PNG <=216 DPI"| AZ
+    EX -->|"Parsed tuples/rows"| GT
+    SPL -->|"Candidate facts + recompute"| GT
+    GT -->|"Facts + source quotes"| RC
+    RC -->|"Reads text, boxes & tables"| UDR
+    HYB -->|"Disk atomic publish"| UDR
+    DMN -->|"Disk atomic publish"| UDR
+
+    classDef verified fill:#dcfce7,stroke:#15803d,color:#14532d,stroke-width:2px
+    classDef frozen fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a,stroke-width:2px
+    classDef external fill:#f1f5f9,stroke:#475569,color:#0f172a,stroke-width:2px
